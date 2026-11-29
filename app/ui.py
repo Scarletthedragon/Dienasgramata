@@ -1,6 +1,8 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import calendar as pycalendar
+
+import re
 import tkinter as tk
 import tkinter.font as tkfont
 from dataclasses import asdict, dataclass
@@ -83,6 +85,22 @@ def _apply_theme_to_text_widget(widget: tk.Text, theme: AppTheme) -> None:
         selectbackground=theme.accent,
         selectforeground="#ffffff",
     )
+
+
+def _contrast_text_color(bg: str) -> str:
+    """Return black/white that contrasts with a hex background."""
+    m = re.fullmatch(r"#?([0-9a-fA-F]{6})", (bg or "").strip())
+    if not m:
+        return "#000000"
+
+    hexv = m.group(1)
+    r = int(hexv[0:2], 16)
+    g = int(hexv[2:4], 16)
+    b = int(hexv[4:6], 16)
+
+    # Simple perceived brightness (0..255)
+    brightness = (0.2126 * r) + (0.7152 * g) + (0.0722 * b)
+    return "#000000" if brightness >= 140 else "#ffffff"
 
 
 
@@ -311,8 +329,7 @@ class JournalApp:
         self._results_tree.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
         self._results_tree.bind("<<TreeviewSelect>>", self._on_result_select)
 
-        for mood, color in MOOD_COLORS.items():
-            self._results_tree.tag_configure(mood, background=color)
+        self._apply_mood_tag_styles()
 
     def _prev_month(self) -> None:
         if self._cal_month == 1:
@@ -433,6 +450,7 @@ class JournalApp:
 
         self._theme = _build_theme(self._settings)
         self._apply_settings()
+        self._apply_mood_tag_styles()
         self._render_calendar()
 
     def _apply_settings(self) -> None:
@@ -466,6 +484,22 @@ class JournalApp:
 
         style.configure("TEntry", fieldbackground=theme.input_bg, foreground=theme.fg)
         style.configure("TCombobox", fieldbackground=theme.input_bg, foreground=theme.fg)
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", theme.input_bg), ("!disabled", theme.input_bg)],
+            foreground=[("readonly", theme.fg), ("!disabled", theme.fg)],
+            selectbackground=[("readonly", theme.accent)],
+            selectforeground=[("readonly", "#ffffff")],
+        )
+
+        # Combobox dropdown (listbox) colors (important for dark mode on Windows).
+        try:
+            self._root.option_add("*TCombobox*Listbox.background", theme.input_bg)
+            self._root.option_add("*TCombobox*Listbox.foreground", theme.fg)
+            self._root.option_add("*TCombobox*Listbox.selectBackground", theme.accent)
+            self._root.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
+        except Exception:
+            pass
 
         style.configure("TNotebook", background=theme.bg)
         style.configure("TNotebook.Tab", background=theme.bg, foreground=theme.fg)
@@ -497,6 +531,13 @@ class JournalApp:
                 walk(child)
 
         walk(self._root)
+
+
+    def _apply_mood_tag_styles(self) -> None:
+        if not hasattr(self, "_results_tree"):
+            return
+        for mood, color in MOOD_COLORS.items():
+            self._results_tree.tag_configure(mood, background=color, foreground=_contrast_text_color(color))
 
 
 class SettingsWindow:
@@ -567,6 +608,7 @@ class EntryEditorWindow:
         self,
         *,
         parent: tk.Tk,
+        theme: AppTheme,
         repository: JournalRepository,
         entry_date: date,
         force_blank: bool,
@@ -580,6 +622,7 @@ class EntryEditorWindow:
         existing = None if force_blank else self._repository.get_entry(entry_date)
 
         self._win = tk.Toplevel(parent)
+        self._win.configure(bg=theme.bg)
         self._win.title(f"Entry: {entry_date.isoformat()}")
         self._win.transient(parent)
         self._win.grab_set()
@@ -757,3 +800,6 @@ def _get_text(widget: tk.Text) -> str:
 def _set_text(widget: tk.Text, value: str) -> None:
     widget.delete("1.0", "end")
     widget.insert("1.0", value or "")
+
+
+
