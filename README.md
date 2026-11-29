@@ -37,3 +37,8 @@ python .\main.py
 - `app\storage.py` — SQLite glabātuve (tabula `daily_entries`).
 - `app\validation.py` — validācija.
 - `app\models.py` — datu modeļi.
+
+## Settings
+
+App iestatījumi tiek saglabāti failā settings.json (piem., Dark mode un fonta izmērs).
+

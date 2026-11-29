@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import calendar as pycalendar
 import tkinter as tk
-from dataclasses import asdict
+import tkinter.font as tkfont
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from datetime import date
 from tkinter import messagebox
 from tkinter import ttk
@@ -30,10 +32,78 @@ HABIT_COLORS: Dict[str, str] = {
 }
 
 
+from app.settings import AppSettings
+
+
+@dataclass(frozen=True)
+class AppTheme:
+    bg: str
+    fg: str
+    secondary_fg: str
+    input_bg: str
+    accent: str
+    calendar_day_bg: str
+    calendar_day_fg: str
+    calendar_disabled_bg: str
+    calendar_disabled_fg: str
+
+
+def _build_theme(settings: AppSettings) -> AppTheme:
+    if settings.dark_mode:
+        return AppTheme(
+            bg="#1e1e1e",
+            fg="#e6e6e6",
+            secondary_fg="#a8a8a8",
+            input_bg="#2a2a2a",
+            accent="#0078d4",
+            calendar_day_bg="#2a2a2a",
+            calendar_day_fg="#e6e6e6",
+            calendar_disabled_bg="#333333",
+            calendar_disabled_fg="#666666",
+        )
+
+    return AppTheme(
+        bg="#f5f5f5",
+        fg="#000000",
+        secondary_fg="#555555",
+        input_bg="#ffffff",
+        accent="#0078d4",
+        calendar_day_bg="#ffffff",
+        calendar_day_fg="#000000",
+        calendar_disabled_bg="#f0f0f0",
+        calendar_disabled_fg="#999999",
+    )
+
+
+def _apply_theme_to_text_widget(widget: tk.Text, theme: AppTheme) -> None:
+    widget.configure(
+        bg=theme.input_bg,
+        fg=theme.fg,
+        insertbackground=theme.fg,
+        selectbackground=theme.accent,
+        selectforeground="#ffffff",
+    )
+
+
+
 class JournalApp:
-    def __init__(self, *, root: tk.Tk, repository: JournalRepository):
+    def __init__(self, *, root: tk.Tk, repository: JournalRepository, settings_path: Path):
         self._root = root
         self._repository = repository
+
+        self._settings_path = settings_path
+        self._settings = AppSettings.load(settings_path)
+
+        self._style = ttk.Style(self._root)
+        self._base_font_sizes = {}
+        for _name in ["TkDefaultFont", "TkTextFont", "TkHeadingFont", "TkMenuFont"]:
+            try:
+                self._base_font_sizes[_name] = int(tkfont.nametofont(_name).cget("size"))
+            except Exception:
+                continue
+
+        self._theme = _build_theme(self._settings)
+        self._apply_settings()
 
         self._selected_date: date = date.today()
 
@@ -85,6 +155,8 @@ class JournalApp:
         )
         self._create_today_button.grid(row=0, column=3, padx=(8, 0))
 
+        ttk.Button(toolbar, text="Settings", command=self._open_settings).grid(row=0, column=4, padx=(8, 0))
+
         # Tabs (only Calendar now)
         self._tabs = ttk.Notebook(container)
         self._tabs.grid(row=1, column=0, sticky="nsew")
@@ -115,6 +187,7 @@ class JournalApp:
 
         EntryEditorWindow(
             parent=self._root,
+            theme=self._theme,
             repository=self._repository,
             entry_date=entry_date,
             force_blank=force_blank,
@@ -158,7 +231,7 @@ class JournalApp:
         )
 
         self._selected_var = tk.StringVar(value="")
-        ttk.Label(top, textvariable=self._selected_var, foreground="#555").grid(
+        ttk.Label(top, textvariable=self._selected_var, style="Secondary.TLabel").grid(
             row=0, column=3, padx=(10, 0), sticky="w"
         )
 
@@ -211,7 +284,7 @@ class JournalApp:
         days_row = ttk.Frame(cal_box)
         days_row.grid(row=0, column=0, padx=10, pady=(10, 0))
         for idx, name in enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]):
-            ttk.Label(days_row, text=name, width=4, anchor="center", foreground="#555").grid(row=0, column=idx, padx=1)
+            ttk.Label(days_row, text=name, width=4, anchor="center", style="Secondary.TLabel").grid(row=0, column=idx, padx=1)
 
         self._days_grid = ttk.Frame(cal_box)
         self._days_grid.grid(row=1, column=0, padx=10, pady=(6, 10))
@@ -259,6 +332,7 @@ class JournalApp:
         self._render_calendar()
         self._refresh_filter_results()
 
+
     def _render_calendar(self) -> None:
         self._cal_title_var.set(f"{pycalendar.month_name[self._cal_month]} {self._cal_year}")
         summaries = self._repository.month_summaries(year=self._cal_year, month=self._cal_month)
@@ -276,21 +350,32 @@ class JournalApp:
             day = weeks[r][c]
 
             if day == 0:
-                btn.configure(text="", state="disabled", bg="#f0f0f0")
+                btn.configure(
+                    text="",
+                    state="disabled",
+                    bg=self._theme.calendar_disabled_bg,
+                    fg=self._theme.calendar_disabled_fg,
+                    disabledforeground=self._theme.calendar_disabled_fg,
+                )
                 continue
 
             d = date(self._cal_year, self._cal_month, day)
             summary = summaries.get(day)
 
-            bg = "#ffffff"
             if summary is not None:
                 bg = MOOD_COLORS.get(summary.mood, "#dfe6e9")
+                fg = "#000000"
+            else:
+                bg = self._theme.calendar_day_bg
+                fg = self._theme.calendar_day_fg
 
             btn.configure(
                 text=str(day),
                 state="normal",
                 bg=bg,
-                fg="#000000",
+                fg=fg,
+                activebackground=bg,
+                activeforeground=fg,
                 relief="sunken" if d == self._selected_date else "groove",
                 command=lambda dd=d: self._select_day(dd),
             )
@@ -330,6 +415,153 @@ class JournalApp:
         self._open_entry_editor(d)
 
 
+    def _open_settings(self) -> None:
+        SettingsWindow(
+            parent=self._root,
+            theme=self._theme,
+            settings=self._settings,
+            on_applied=self._on_settings_applied,
+        )
+
+    def _on_settings_applied(self, settings: AppSettings) -> None:
+        self._settings = settings
+        try:
+            self._settings.save(self._settings_path)
+        except Exception:
+            # If saving fails, still apply for this session.
+            pass
+
+        self._theme = _build_theme(self._settings)
+        self._apply_settings()
+        self._render_calendar()
+
+    def _apply_settings(self) -> None:
+        self._apply_font_settings()
+        self._apply_ttk_theme()
+        self._apply_theme_to_open_text_widgets()
+
+    def _apply_font_settings(self) -> None:
+        delta = {"small": -1, "normal": 0, "large": 2}.get(self._settings.font_size, 0)
+        for name, base_size in self._base_font_sizes.items():
+            try:
+                tkfont.nametofont(name).configure(size=base_size + delta)
+            except Exception:
+                continue
+
+    def _apply_ttk_theme(self) -> None:
+        theme = self._theme
+        style = self._style
+
+        # Base
+        style.configure(".", background=theme.bg, foreground=theme.fg)
+        style.configure("TFrame", background=theme.bg)
+        style.configure("TLabel", background=theme.bg, foreground=theme.fg)
+        style.configure("Secondary.TLabel", background=theme.bg, foreground=theme.secondary_fg)
+
+        style.configure("TLabelframe", background=theme.bg, foreground=theme.fg)
+        style.configure("TLabelframe.Label", background=theme.bg, foreground=theme.fg)
+
+        style.configure("TButton", padding=6)
+        style.configure("TCheckbutton", background=theme.bg, foreground=theme.fg)
+
+        style.configure("TEntry", fieldbackground=theme.input_bg, foreground=theme.fg)
+        style.configure("TCombobox", fieldbackground=theme.input_bg, foreground=theme.fg)
+
+        style.configure("TNotebook", background=theme.bg)
+        style.configure("TNotebook.Tab", background=theme.bg, foreground=theme.fg)
+        style.map(
+            "TNotebook.Tab",
+            background=[("selected", theme.input_bg)],
+            foreground=[("selected", theme.fg)],
+        )
+
+        style.configure("Treeview", background=theme.input_bg, foreground=theme.fg, fieldbackground=theme.input_bg)
+        style.map(
+            "Treeview",
+            background=[("selected", theme.accent)],
+            foreground=[("selected", "#ffffff")],
+        )
+
+        try:
+            self._root.configure(bg=theme.bg)
+        except Exception:
+            pass
+
+    def _apply_theme_to_open_text_widgets(self) -> None:
+        theme = self._theme
+
+        def walk(widget: tk.Misc) -> None:
+            if isinstance(widget, tk.Text):
+                _apply_theme_to_text_widget(widget, theme)
+            for child in widget.winfo_children():
+                walk(child)
+
+        walk(self._root)
+
+
+class SettingsWindow:
+    def __init__(
+        self,
+        *,
+        parent: tk.Tk,
+        theme: AppTheme,
+        settings: AppSettings,
+        on_applied: Callable[[AppSettings], None],
+    ):
+        self._parent = parent
+        self._theme = theme
+        self._on_applied = on_applied
+
+        self._win = tk.Toplevel(parent)
+        self._win.configure(bg=theme.bg)
+        self._win.title("Settings")
+        self._win.transient(parent)
+        self._win.grab_set()
+        self._win.resizable(False, False)
+
+        container = ttk.Frame(self._win, padding=12)
+        container.grid(row=0, column=0, sticky="nsew")
+
+        self._dark_mode_var = tk.BooleanVar(value=settings.dark_mode)
+        ttk.Checkbutton(container, text="Dark mode", variable=self._dark_mode_var).grid(row=0, column=0, sticky="w")
+
+        ttk.Label(container, text="Font size").grid(row=1, column=0, sticky="w", pady=(10, 4))
+        self._font_size_var = tk.StringVar(value=settings.font_size)
+        ttk.Combobox(
+            container,
+            textvariable=self._font_size_var,
+            values=["small", "normal", "large"],
+            state="readonly",
+            width=12,
+        ).grid(row=2, column=0, sticky="w")
+
+        actions = ttk.Frame(container)
+        actions.grid(row=3, column=0, sticky="ew", pady=(14, 0))
+        actions.columnconfigure(1, weight=1)
+
+        ttk.Button(actions, text="Cancel", command=self._close).grid(row=0, column=0, sticky="w")
+        ttk.Button(actions, text="Save", command=self._save).grid(row=0, column=1, sticky="e")
+
+        self._win.bind("<Escape>", lambda _e: self._close())
+
+    def _close(self) -> None:
+        self._win.grab_release()
+        self._win.destroy()
+
+    def _save(self) -> None:
+        settings = AppSettings(
+            dark_mode=bool(self._dark_mode_var.get()),
+            font_size=str(self._font_size_var.get() or "normal"),
+        )
+        self._on_applied(settings)
+        self._close()
+
+
+
+
+
+
+
 class EntryEditorWindow:
     def __init__(
         self,
@@ -366,7 +598,7 @@ class EntryEditorWindow:
         )
 
         self._status_var = tk.StringVar(value="")
-        ttk.Label(header, textvariable=self._status_var, foreground="#555").grid(row=0, column=1, sticky="e")
+        ttk.Label(header, textvariable=self._status_var, style="Secondary.TLabel").grid(row=0, column=1, sticky="e")
 
         # Mood buttons
         ttk.Label(container, text="Mood").grid(row=1, column=0, sticky="w", pady=(0, 6))
@@ -433,6 +665,12 @@ class EntryEditorWindow:
         ttk.Label(container, text="Note").grid(row=7, column=0, sticky="nw", pady=4)
         self._note_text = tk.Text(container, height=6, wrap="word")
         self._note_text.grid(row=7, column=1, sticky="ew", pady=4)
+
+        _apply_theme_to_text_widget(self._q1_text, theme)
+        _apply_theme_to_text_widget(self._q2_text, theme)
+        _apply_theme_to_text_widget(self._q3_text, theme)
+        _apply_theme_to_text_widget(self._feelings_text, theme)
+        _apply_theme_to_text_widget(self._note_text, theme)
 
         actions = ttk.Frame(container)
         actions.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(12, 0))

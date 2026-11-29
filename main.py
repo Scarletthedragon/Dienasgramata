@@ -11,6 +11,7 @@ from app.ui import JournalApp
 def main() -> None:
     base_dir = Path(__file__).resolve().parent
     db_path = base_dir / "notes.db"
+    settings_path = base_dir / "settings.json"
 
     repository = JournalRepository(db_path)
 
@@ -24,7 +25,7 @@ def main() -> None:
     except Exception:
         pass
 
-    JournalApp(root=root, repository=repository)
+    JournalApp(root=root, repository=repository, settings_path=settings_path)
     root.mainloop()
 
 
