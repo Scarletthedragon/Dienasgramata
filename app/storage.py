@@ -144,6 +144,15 @@ class JournalRepository:
                     (created_at_iso, entry_date.isoformat()),
                 )
 
+    def delete_entry(self, entry_date: date) -> bool:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM daily_entries WHERE entry_date = ?",
+                (entry_date.isoformat(),),
+            )
+        # sqlite3 returns 0 when nothing was deleted.
+        return int(cursor.rowcount or 0) > 0
+
     def month_summaries(self, *, year: int, month: int) -> Dict[int, DailyEntrySummary]:
         prefix = f"{year:04d}-{month:02d}-"
         with self._connect() as connection:

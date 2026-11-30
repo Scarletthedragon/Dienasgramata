@@ -16,6 +16,8 @@ Vienkārša ikdienas dienasgrāmata ar 1 ierakstu dienā.
   - Note
 - Calendar sadaļa ar mēneša kalendāru un filtriem (mood/habit/text/note).
 
+- Var dzēst ierakstu (Delete entry) izvēlētajam datumam.
+
 ## Kā palaist
 
 Prasības: Python 3 (Tkinter parasti ir iekļauts).
