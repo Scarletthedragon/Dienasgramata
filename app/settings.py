@@ -1,4 +1,9 @@
-﻿from __future__ import annotations
+"""Lietotnes iestatījumu ielāde/saglabāšana.
+
+Iestatījumi tiek glabāti failā `settings.json`.
+"""
+
+from __future__ import annotations
 
 import json
 from dataclasses import dataclass
@@ -8,7 +13,7 @@ from pathlib import Path
 @dataclass(frozen=True)
 class AppSettings:
     dark_mode: bool = False
-    font_size: str = "normal"  # small | normal | large
+    font_size: str = "normal"  # mazs | normāls | liels (iekšēji: small|normal|large)
 
     @classmethod
     def load(cls, path: Path) -> "AppSettings":

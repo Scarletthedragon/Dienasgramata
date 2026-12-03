@@ -1,4 +1,6 @@
-﻿from __future__ import annotations
+"""SQLite glabātuve dienasgrāmatas ierakstiem."""
+
+from __future__ import annotations
 
 import sqlite3
 from datetime import date
@@ -23,7 +25,7 @@ class JournalRepository:
         return connection
 
     def _init_db(self) -> None:
-        # Older versions may have other tables; we keep them.
+        # Vecākas versijas var saturēt citas tabulas; tās saglabājam.
         with self._connect() as connection:
             connection.execute(
                 """
@@ -247,7 +249,7 @@ def _text_to_date(value: str) -> date:
 
 
 def _serialize_habits(habits: List[str]) -> str:
-    # Store in a searchable format: |Water||Exercise|
+    # Glabā meklēšanai ērtā formātā: |Water||Exercise|
     cleaned = [h.strip() for h in habits if h.strip()]
     if not cleaned:
         return ""
@@ -258,6 +260,6 @@ def _deserialize_habits(value: object) -> List[str]:
     text = str(value or "")
     if not text:
         return []
-    # |A|B| -> [A,B]
+    # |A|B| -> [A, B]
     parts = [p for p in text.split("|") if p]
     return parts

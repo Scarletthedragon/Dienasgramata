@@ -1,4 +1,6 @@
-﻿from __future__ import annotations
+"""Datu modeļi dienasgrāmatas ierakstiem."""
+
+from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date

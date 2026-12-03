@@ -1,40 +1,123 @@
-﻿from __future__ import annotations
+from __future__ import annotations
+
+"""Tkinter lietotāja saskarne dienasgrāmatai.
+
+Mērķis: visa lietotājam redzamā teksta lokalizācija latviešu valodā.
+
+Piezīme par datiem: datubāzē tiek glabātas iekšējās (angļu) vērtības `MOODS` un
+`HABITS` no `app.validation`. Šajā UI slānī tās tiek pārvērstas uz latviskiem
+nosaukumiem (un atpakaļ) tikai attēlošanai/filtrēšanai.
+"""
 
 import calendar as pycalendar
-
 import re
 import tkinter as tk
 import tkinter.font as tkfont
 from dataclasses import asdict, dataclass
-from pathlib import Path
 from datetime import date
+from pathlib import Path
 from tkinter import messagebox
 from tkinter import ttk
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List
 
 from app.models import DailyEntrySummary
+from app.settings import AppSettings
 from app.storage import JournalRepository
 from app.validation import HABITS, MOODS, ValidationError, validate_daily_entry_input
 
 
+# Iekšējās (DB) vērtības ir angliski; šie krāsu taustiņi ir piesaistīti tām.
 MOOD_COLORS: Dict[str, str] = {
-    "Great": "#2ecc71",  # green
-    "Good": "#27ae60",  # darker green
-    "Okay": "#f1c40f",  # yellow
-    "Bad": "#e67e22",  # orange
-    "Awful": "#e74c3c",  # red
+    "Great": "#2ecc71",  # zaļš
+    "Good": "#27ae60",  # tumšāks zaļš
+    "Okay": "#f1c40f",  # dzeltens
+    "Bad": "#e67e22",  # oranžs
+    "Awful": "#e74c3c",  # sarkans
 }
 
 HABIT_COLORS: Dict[str, str] = {
-    "Water": "#74b9ff",  # light blue
-    "Exercise": "#55efc4",  # mint
-    "Study": "#a29bfe",  # purple
-    "Sleep": "#81ecec",  # cyan
-    "Meditation": "#ffeaa7",  # soft yellow
+    "Water": "#74b9ff",  # gaiši zils
+    "Exercise": "#55efc4",  # piparmētru
+    "Study": "#a29bfe",  # violets
+    "Sleep": "#81ecec",  # ciāna
+    "Meditation": "#ffeaa7",  # maigi dzeltens
 }
 
 
-from app.settings import AppSettings
+# Lokalizācija (latviešu valoda)
+APP_TITLE = "Dienasgrāmata"
+
+ALL_VALUE = "All"
+ALL_LABEL = "Visi"
+
+YES_LABEL = "Jā"
+NO_LABEL = "Nē"
+
+MOOD_LABELS: Dict[str, str] = {
+    "Great": "Lieliski",
+    "Good": "Labi",
+    "Okay": "Normāli",
+    "Bad": "Slikti",
+    "Awful": "Briesmīgi",
+}
+
+HABIT_LABELS: Dict[str, str] = {
+    "Water": "Ūdens",
+    "Exercise": "Vingrošana",
+    "Study": "Mācības",
+    "Sleep": "Miegs",
+    "Meditation": "Meditācija",
+}
+
+FONT_SIZE_LABELS: Dict[str, str] = {
+    "small": "Mazs",
+    "normal": "Normāls",
+    "large": "Liels",
+}
+FONT_SIZE_VALUES: Dict[str, str] = {label: value for value, label in FONT_SIZE_LABELS.items()}
+
+LV_WEEKDAYS_SHORT = ["Pr", "Ot", "Tr", "Ce", "Pk", "Se", "Sv"]
+LV_MONTHS = {
+    1: "janvāris",
+    2: "februāris",
+    3: "marts",
+    4: "aprīlis",
+    5: "maijs",
+    6: "jūnijs",
+    7: "jūlijs",
+    8: "augusts",
+    9: "septembris",
+    10: "oktobris",
+    11: "novembris",
+    12: "decembris",
+}
+
+
+def mood_label(value: str) -> str:
+    return MOOD_LABELS.get(value, value)
+
+
+def mood_value_from_label(label: str) -> str:
+    if label == ALL_LABEL:
+        return ALL_VALUE
+    inverse = {v: k for k, v in MOOD_LABELS.items()}
+    return inverse.get(label, label)
+
+
+def habit_label(value: str) -> str:
+    return HABIT_LABELS.get(value, value)
+
+
+def habit_value_from_label(label: str) -> str:
+    if label == ALL_LABEL:
+        return ALL_VALUE
+    inverse = {v: k for k, v in HABIT_LABELS.items()}
+    return inverse.get(label, label)
+
+
+def month_title(month: int, year: int) -> str:
+    name = LV_MONTHS.get(month, pycalendar.month_name[month] or str(month))
+    return f"{name.capitalize()} {year}"
 
 
 @dataclass(frozen=True)
@@ -125,9 +208,8 @@ class JournalApp:
 
         self._selected_date: date = date.today()
 
-        self._delete_entry_button: ttk.Button | None = None
 
-        self._root.title("Daily Journal")
+        self._root.title(APP_TITLE)
         self._root.minsize(980, 600)
 
         self._build_ui()
@@ -135,13 +217,12 @@ class JournalApp:
         self._refresh_filter_results()
 
         self._refresh_today_toolbar()
-        self._refresh_selected_actions()
 
-        # On startup: if today's entry is missing, ask to create it.
+        # Startējot: ja šodienas ieraksta nav, pajautā vai to izveidot.
         if not self._repository.has_entry(date.today()):
             should = messagebox.askyesno(
-                "Daily entry",
-                "No entry for today yet. Create one now?",
+                "Dienas ieraksts",
+                "Šodienai vēl nav ieraksta. Izveidot to tagad?",
             )
             if should:
                 self._open_entry_editor(date.today(), force_blank=True)
@@ -155,52 +236,52 @@ class JournalApp:
         container.columnconfigure(0, weight=1)
         container.rowconfigure(1, weight=1)
 
-        # Top toolbar
+        # Augšējā rīkjosla
         toolbar = ttk.Frame(container)
         toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 10))
         toolbar.columnconfigure(1, weight=1)
 
-        ttk.Label(toolbar, text="Daily Journal", font=("Segoe UI", 12, "bold")).grid(row=0, column=0, sticky="w")
+        ttk.Label(toolbar, text=APP_TITLE, font=("Segoe UI", 12, "bold")).grid(row=0, column=0, sticky="w")
 
         self._open_today_button = ttk.Button(
             toolbar,
-            text="Open today",
+            text="Atvērt šodienu",
             command=lambda: self._open_entry_editor(date.today()),
         )
         self._open_today_button.grid(row=0, column=2, padx=(8, 0))
 
         self._create_today_button = ttk.Button(
             toolbar,
-            text="Create today",
+            text="Izveidot šodienu",
             command=lambda: self._open_entry_editor(date.today(), force_blank=True),
         )
         self._create_today_button.grid(row=0, column=3, padx=(8, 0))
 
-        ttk.Button(toolbar, text="Settings", command=self._open_settings).grid(row=0, column=4, padx=(8, 0))
+        ttk.Button(toolbar, text="Iestatījumi", command=self._open_settings).grid(row=0, column=4, padx=(8, 0))
 
-        # Tabs (only Calendar now)
+        # Cilnes (šobrīd tikai kalendārs)
         self._tabs = ttk.Notebook(container)
         self._tabs.grid(row=1, column=0, sticky="nsew")
 
         self._calendar_tab = ttk.Frame(self._tabs, padding=10)
-        self._tabs.add(self._calendar_tab, text="Calendar")
+        self._tabs.add(self._calendar_tab, text="Kalendārs")
 
         self._build_calendar_tab(self._calendar_tab)
 
-    # Entry editor
+    # Ieraksta logs
 
     def _open_entry_editor(self, entry_date: date, *, force_blank: bool = False) -> None:
         has_entry = self._repository.has_entry(entry_date)
 
-        # One entry per day: if it exists, always open the existing entry.
+        # Viens ieraksts dienā: ja eksistē, vienmēr atver esošo.
         if has_entry and force_blank:
             force_blank = False
 
-        # If missing, ask before creating (unless user explicitly clicked Create).
+        # Ja ieraksta nav, pajautā pirms izveides (ja vien lietotājs nepiespieda izveidi).
         if not has_entry and not force_blank:
             should = messagebox.askyesno(
-                "Create entry",
-                f"No entry for {entry_date.isoformat()} yet. Create one now?",
+                "Izveidot ierakstu",
+                f"Datumam {entry_date.isoformat()} vēl nav ieraksta. Izveidot to tagad?",
             )
             if not should:
                 return
@@ -217,7 +298,7 @@ class JournalApp:
         )
 
     def _on_entry_saved(self, entry_date: date) -> None:
-        # Refresh calendar + filters after save
+        # Pēc saglabāšanas atjauno kalendāru + filtrus.
         self._selected_date = entry_date
         self._render_calendar()
         self._refresh_filter_results()
@@ -230,43 +311,13 @@ class JournalApp:
         else:
             self._create_today_button.grid()
 
-    def _refresh_selected_actions(self) -> None:
-        if self._delete_entry_button is None:
-            return
-
-        if self._repository.has_entry(self._selected_date):
-            self._delete_entry_button.state(["!disabled"])
-        else:
-            self._delete_entry_button.state(["disabled"])
-
-    def _delete_selected_entry(self) -> None:
-        entry_date = self._selected_date
-
-        if not self._repository.has_entry(entry_date):
-            messagebox.showinfo("Delete entry", f"No entry for {entry_date.isoformat()} to delete.", parent=self._root)
-            self._refresh_selected_actions()
-            return
-
-        should = messagebox.askyesno("Delete entry", f"Delete entry for {entry_date.isoformat()}?\n\nThis cannot be undone.", parent=self._root)
-        if not should:
-            return
-
-        try:
-            self._repository.delete_entry(entry_date)
-        except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Database error", f"Could not delete.\n\n{exc}", parent=self._root)
-            return
-
-        self._on_entry_deleted(entry_date)
-
     def _on_entry_deleted(self, entry_date: date) -> None:
         self._selected_date = entry_date
         self._render_calendar()
         self._refresh_filter_results()
         self._refresh_today_toolbar()
-        self._refresh_selected_actions()
 
-    # Calendar tab
+    # Kalendāra cilne
 
     def _build_calendar_tab(self, parent: ttk.Frame) -> None:
         parent.columnconfigure(0, weight=1)
@@ -274,7 +325,7 @@ class JournalApp:
 
         top = ttk.Frame(parent)
         top.grid(row=0, column=0, sticky="ew")
-        top.columnconfigure(6, weight=1)
+        top.columnconfigure(4, weight=1)
 
         today = date.today()
         self._cal_year = today.year
@@ -293,59 +344,56 @@ class JournalApp:
             row=0, column=3, padx=(10, 0), sticky="w"
         )
 
-        ttk.Button(top, text="Open entry", command=lambda: self._open_entry_editor(self._selected_date)).grid(
-            row=0, column=4, padx=(10, 0)
-        )
-
-        self._delete_entry_button = ttk.Button(top, text="Delete entry", command=self._delete_selected_entry)
-        self._delete_entry_button.grid(row=0, column=5, padx=(8, 0))
-
-        # Filters
-        filters = ttk.LabelFrame(parent, text="Filters")
+        # Filtri
+        filters = ttk.LabelFrame(parent, text="Filtri")
         filters.grid(row=1, column=0, sticky="ew", pady=(10, 10))
         filters.columnconfigure(7, weight=1)
 
-        ttk.Label(filters, text="Mood").grid(row=0, column=0, padx=(10, 6), pady=8, sticky="w")
-        self._filter_mood_var = tk.StringVar(value="All")
-        ttk.Combobox(filters, textvariable=self._filter_mood_var, values=["All"] + MOODS, state="readonly", width=10).grid(
+        ttk.Label(filters, text="Noskaņojums").grid(row=0, column=0, padx=(10, 6), pady=8, sticky="w")
+        self._filter_mood_var = tk.StringVar(value=ALL_LABEL)
+        mood_values = [ALL_LABEL] + [mood_label(m) for m in MOODS]
+        ttk.Combobox(filters, textvariable=self._filter_mood_var, values=mood_values, state="readonly", width=14).grid(
             row=0, column=1, pady=8, sticky="w"
         )
 
-        ttk.Label(filters, text="Habit").grid(row=0, column=2, padx=(14, 6), pady=8, sticky="w")
-        self._filter_habit_var = tk.StringVar(value="All")
-        ttk.Combobox(filters, textvariable=self._filter_habit_var, values=["All"] + HABITS, state="readonly", width=12).grid(
+        ttk.Label(filters, text="Ieradums").grid(row=0, column=2, padx=(14, 6), pady=8, sticky="w")
+        self._filter_habit_var = tk.StringVar(value=ALL_LABEL)
+        habit_values = [ALL_LABEL] + [habit_label(h) for h in HABITS]
+        ttk.Combobox(filters, textvariable=self._filter_habit_var, values=habit_values, state="readonly", width=14).grid(
             row=0, column=3, pady=8, sticky="w"
         )
 
         self._filter_note_only = tk.BooleanVar(value=False)
-        ttk.Checkbutton(filters, text="Only with note", variable=self._filter_note_only).grid(
+        ttk.Checkbutton(filters, text="Tikai ar piezīmi", variable=self._filter_note_only).grid(
             row=0, column=4, padx=(14, 0), pady=8, sticky="w"
         )
 
-        ttk.Label(filters, text="Search").grid(row=0, column=5, padx=(14, 6), pady=8, sticky="w")
+        ttk.Label(filters, text="Meklēt").grid(row=0, column=5, padx=(14, 6), pady=8, sticky="w")
         self._filter_search_var = tk.StringVar(value="")
         search = ttk.Entry(filters, textvariable=self._filter_search_var)
         search.grid(row=0, column=6, pady=8, sticky="ew")
         search.bind("<Return>", lambda _e: self._refresh_filter_results())
 
-        ttk.Button(filters, text="Apply", command=self._refresh_filter_results).grid(
+        ttk.Button(filters, text="Pielietot", command=self._refresh_filter_results).grid(
             row=0, column=7, padx=(10, 10), pady=8, sticky="e"
         )
 
-        # Calendar + results
+        # Kalendārs + rezultāti
         body = ttk.Frame(parent)
         body.grid(row=2, column=0, sticky="nsew")
         body.columnconfigure(0, weight=0)
         body.columnconfigure(1, weight=1)
         body.rowconfigure(0, weight=1)
 
-        cal_box = ttk.LabelFrame(body, text="Month")
+        cal_box = ttk.LabelFrame(body, text="Mēnesis")
         cal_box.grid(row=0, column=0, sticky="ns", padx=(0, 10))
 
         days_row = ttk.Frame(cal_box)
         days_row.grid(row=0, column=0, padx=10, pady=(10, 0))
-        for idx, name in enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]):
-            ttk.Label(days_row, text=name, width=4, anchor="center", style="Secondary.TLabel").grid(row=0, column=idx, padx=1)
+        for idx, name in enumerate(LV_WEEKDAYS_SHORT):
+            ttk.Label(days_row, text=name, width=4, anchor="center", style="Secondary.TLabel").grid(
+                row=0, column=idx, padx=1
+            )
 
         self._days_grid = ttk.Frame(cal_box)
         self._days_grid.grid(row=1, column=0, padx=10, pady=(6, 10))
@@ -357,18 +405,18 @@ class JournalApp:
                 btn.grid(row=r, column=c, padx=1, pady=1)
                 self._day_buttons.append(btn)
 
-        results = ttk.LabelFrame(body, text="Matches")
+        results = ttk.LabelFrame(body, text="Atbilst")
         results.grid(row=0, column=1, sticky="nsew")
         results.columnconfigure(0, weight=1)
         results.rowconfigure(0, weight=1)
 
         self._results_tree = ttk.Treeview(results, columns=("mood", "habits", "note"), show="headings")
-        self._results_tree.heading("mood", text="Mood")
-        self._results_tree.heading("habits", text="Habits")
-        self._results_tree.heading("note", text="Note")
-        self._results_tree.column("mood", width=80, anchor="center")
+        self._results_tree.heading("mood", text="Noskaņojums")
+        self._results_tree.heading("habits", text="Ieradumi")
+        self._results_tree.heading("note", text="Piezīme")
+        self._results_tree.column("mood", width=120, anchor="center")
         self._results_tree.column("habits", width=260)
-        self._results_tree.column("note", width=70, anchor="center")
+        self._results_tree.column("note", width=90, anchor="center")
         self._results_tree.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
         self._results_tree.bind("<<TreeviewSelect>>", self._on_result_select)
 
@@ -394,7 +442,7 @@ class JournalApp:
 
 
     def _render_calendar(self) -> None:
-        self._cal_title_var.set(f"{pycalendar.month_name[self._cal_month]} {self._cal_year}")
+        self._cal_title_var.set(month_title(self._cal_month, self._cal_year))
         summaries = self._repository.month_summaries(year=self._cal_year, month=self._cal_month)
 
         cal = pycalendar.Calendar(firstweekday=0)
@@ -402,7 +450,7 @@ class JournalApp:
         while len(weeks) < 6:
             weeks.append([0] * 7)
 
-        self._selected_var.set(f"Selected: {self._selected_date.isoformat()}")
+        self._selected_var.set(f"Izvēlēts: {self._selected_date.isoformat()}")
 
         for idx, btn in enumerate(self._day_buttons):
             r = idx // 7
@@ -440,32 +488,34 @@ class JournalApp:
                 command=lambda dd=d: self._select_day(dd),
             )
 
-        self._refresh_selected_actions()
-
     def _select_day(self, d: date) -> None:
         self._selected_date = d
-        self._selected_var.set(f"Selected: {d.isoformat()}")
+        self._selected_var.set(f"Izvēlēts: {d.isoformat()}")
         self._render_calendar()
+        self._open_entry_editor(d)
 
     def _refresh_filter_results(self) -> None:
         for item in self._results_tree.get_children():
             self._results_tree.delete(item)
 
+        mood = mood_value_from_label(self._filter_mood_var.get())
+        habit = habit_value_from_label(self._filter_habit_var.get())
+
         summaries = self._repository.filter_month(
             year=self._cal_year,
             month=self._cal_month,
-            mood=self._filter_mood_var.get(),
-            habit=self._filter_habit_var.get(),
+            mood=mood,
+            habit=habit,
             text_search=self._filter_search_var.get(),
             only_with_note=bool(self._filter_note_only.get()),
         )
 
         for s in summaries:
-            habits = ", ".join(s.habits)
-            note = "Yes" if s.has_note else "No"
+            habits = ", ".join(habit_label(h) for h in s.habits)
+            note = YES_LABEL if s.has_note else NO_LABEL
             iid = s.entry_date.isoformat()
             tag = s.mood if s.mood in MOOD_COLORS else ""
-            self._results_tree.insert("", "end", iid=iid, values=(s.mood, habits, note), tags=(tag,))
+            self._results_tree.insert("", "end", iid=iid, values=(mood_label(s.mood), habits, note), tags=(tag,))
 
     def _on_result_select(self, _event: object) -> None:
         selection = self._results_tree.selection()
@@ -515,7 +565,7 @@ class JournalApp:
         theme = self._theme
         style = self._style
 
-        # Base
+        # Pamatstili
         style.configure(".", background=theme.bg, foreground=theme.fg)
         style.configure("TFrame", background=theme.bg)
         style.configure("TLabel", background=theme.bg, foreground=theme.fg)
@@ -537,7 +587,7 @@ class JournalApp:
             selectforeground=[("readonly", "#ffffff")],
         )
 
-        # Combobox dropdown (listbox) colors (important for dark mode on Windows).
+        # Combobox nolaižamā saraksta (listbox) krāsas (svarīgi tumšajam režīmam uz Windows).
         try:
             self._root.option_add("*TCombobox*Listbox.background", theme.input_bg)
             self._root.option_add("*TCombobox*Listbox.foreground", theme.fg)
@@ -600,7 +650,7 @@ class SettingsWindow:
 
         self._win = tk.Toplevel(parent)
         self._win.configure(bg=theme.bg)
-        self._win.title("Settings")
+        self._win.title("Iestatījumi")
         self._win.transient(parent)
         self._win.grab_set()
         self._win.resizable(False, False)
@@ -609,14 +659,14 @@ class SettingsWindow:
         container.grid(row=0, column=0, sticky="nsew")
 
         self._dark_mode_var = tk.BooleanVar(value=settings.dark_mode)
-        ttk.Checkbutton(container, text="Dark mode", variable=self._dark_mode_var).grid(row=0, column=0, sticky="w")
+        ttk.Checkbutton(container, text="Tumšais režīms", variable=self._dark_mode_var).grid(row=0, column=0, sticky="w")
 
-        ttk.Label(container, text="Font size").grid(row=1, column=0, sticky="w", pady=(10, 4))
-        self._font_size_var = tk.StringVar(value=settings.font_size)
+        ttk.Label(container, text="Fonta izmērs").grid(row=1, column=0, sticky="w", pady=(10, 4))
+        self._font_size_var = tk.StringVar(value=FONT_SIZE_LABELS.get(settings.font_size, FONT_SIZE_LABELS["normal"]))
         ttk.Combobox(
             container,
             textvariable=self._font_size_var,
-            values=["small", "normal", "large"],
+            values=[FONT_SIZE_LABELS["small"], FONT_SIZE_LABELS["normal"], FONT_SIZE_LABELS["large"]],
             state="readonly",
             width=12,
         ).grid(row=2, column=0, sticky="w")
@@ -625,8 +675,8 @@ class SettingsWindow:
         actions.grid(row=3, column=0, sticky="ew", pady=(14, 0))
         actions.columnconfigure(1, weight=1)
 
-        ttk.Button(actions, text="Cancel", command=self._close).grid(row=0, column=0, sticky="w")
-        ttk.Button(actions, text="Apply", command=self._save).grid(row=0, column=1, sticky="e")
+        ttk.Button(actions, text="Atcelt", command=self._close).grid(row=0, column=0, sticky="w")
+        ttk.Button(actions, text="Pielietot", command=self._save).grid(row=0, column=1, sticky="e")
 
         self._win.bind("<Escape>", lambda _e: self._close())
 
@@ -635,17 +685,13 @@ class SettingsWindow:
         self._win.destroy()
 
     def _save(self) -> None:
+        font_size = FONT_SIZE_VALUES.get(str(self._font_size_var.get() or ""), "normal")
         settings = AppSettings(
             dark_mode=bool(self._dark_mode_var.get()),
-            font_size=str(self._font_size_var.get() or "normal"),
+            font_size=font_size,
         )
         self._on_applied(settings)
         self._close()
-
-
-
-
-
 
 
 class EntryEditorWindow:
@@ -670,7 +716,7 @@ class EntryEditorWindow:
 
         self._win = tk.Toplevel(parent)
         self._win.configure(bg=theme.bg)
-        self._win.title(f"Entry: {entry_date.isoformat()}")
+        self._win.title(f"Ieraksts: {entry_date.isoformat()}")
         self._win.transient(parent)
         self._win.grab_set()
         self._win.minsize(820, 560)
@@ -683,15 +729,15 @@ class EntryEditorWindow:
         header.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 10))
         header.columnconfigure(1, weight=1)
 
-        ttk.Label(header, text=f"Entry for {entry_date.isoformat()}", font=("Segoe UI", 12, "bold")).grid(
+        ttk.Label(header, text=f"Ieraksts par {entry_date.isoformat()}", font=("Segoe UI", 12, "bold")).grid(
             row=0, column=0, sticky="w"
         )
 
         self._status_var = tk.StringVar(value="")
         ttk.Label(header, textvariable=self._status_var, style="Secondary.TLabel").grid(row=0, column=1, sticky="e")
 
-        # Mood buttons
-        ttk.Label(container, text="Mood").grid(row=1, column=0, sticky="w", pady=(0, 6))
+        # Noskaņojuma pogas
+        ttk.Label(container, text="Noskaņojums").grid(row=1, column=0, sticky="w", pady=(0, 6))
         self._mood_var = tk.StringVar(value=existing.mood if existing else "Good")
         mood_row = ttk.Frame(container)
         mood_row.grid(row=1, column=1, sticky="w", pady=(0, 6))
@@ -700,16 +746,16 @@ class EntryEditorWindow:
         for idx, mood in enumerate(MOODS):
             btn = tk.Button(
                 mood_row,
-                text=mood,
-                width=8,
+                text=mood_label(mood),
+                width=10,
                 relief="raised",
                 command=lambda m=mood: self._set_mood(m),
             )
             btn.grid(row=0, column=idx, padx=3)
             self._mood_buttons[mood] = btn
 
-        # Habits
-        ttk.Label(container, text="Habits").grid(row=2, column=0, sticky="nw", pady=6)
+        # Ierādumi
+        ttk.Label(container, text="Ieradumi").grid(row=2, column=0, sticky="nw", pady=6)
         habits_box = ttk.Frame(container)
         habits_box.grid(row=2, column=1, sticky="w", pady=6)
 
@@ -723,8 +769,8 @@ class EntryEditorWindow:
             color = HABIT_COLORS.get(habit, "#ddd")
             btn = tk.Button(
                 habits_box,
-                text=habit,
-                width=10,
+                text=habit_label(habit),
+                width=12,
                 bg=color,
                 activebackground=color,
                 relief="raised",
@@ -735,24 +781,24 @@ class EntryEditorWindow:
 
         self._apply_habit_button_styles()
 
-        # Questions + text fields
-        ttk.Label(container, text="Q1: What did you do today?").grid(row=3, column=0, sticky="nw", pady=(10, 4))
+        # Jautājumi + teksta lauki
+        ttk.Label(container, text="J1: Ko tu šodien darīji?").grid(row=3, column=0, sticky="nw", pady=(10, 4))
         self._q1_text = tk.Text(container, height=3, wrap="word")
         self._q1_text.grid(row=3, column=1, sticky="ew", pady=(10, 4))
 
-        ttk.Label(container, text="Q2: What are you grateful for?").grid(row=4, column=0, sticky="nw", pady=4)
+        ttk.Label(container, text="J2: Par ko tu esi pateicīgs/-a?").grid(row=4, column=0, sticky="nw", pady=4)
         self._q2_text = tk.Text(container, height=3, wrap="word")
         self._q2_text.grid(row=4, column=1, sticky="ew", pady=4)
 
-        ttk.Label(container, text="Q3: What will you improve tomorrow?").grid(row=5, column=0, sticky="nw", pady=4)
+        ttk.Label(container, text="J3: Ko tu rīt uzlabosi?").grid(row=5, column=0, sticky="nw", pady=4)
         self._q3_text = tk.Text(container, height=3, wrap="word")
         self._q3_text.grid(row=5, column=1, sticky="ew", pady=4)
 
-        ttk.Label(container, text="How are you feeling?").grid(row=6, column=0, sticky="nw", pady=(10, 4))
+        ttk.Label(container, text="Kā tu jūties?").grid(row=6, column=0, sticky="nw", pady=(10, 4))
         self._feelings_text = tk.Text(container, height=4, wrap="word")
         self._feelings_text.grid(row=6, column=1, sticky="ew", pady=(10, 4))
 
-        ttk.Label(container, text="Note").grid(row=7, column=0, sticky="nw", pady=4)
+        ttk.Label(container, text="Piezīme").grid(row=7, column=0, sticky="nw", pady=4)
         self._note_text = tk.Text(container, height=6, wrap="word")
         self._note_text.grid(row=7, column=1, sticky="ew", pady=4)
 
@@ -766,15 +812,15 @@ class EntryEditorWindow:
         actions.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(12, 0))
         actions.columnconfigure(2, weight=1)
 
-        ttk.Button(actions, text="Cancel", command=self._close).grid(row=0, column=0, sticky="w")
+        ttk.Button(actions, text="Atcelt", command=self._close).grid(row=0, column=0, sticky="w")
         if existing is not None:
-            ttk.Button(actions, text="Delete", command=self._delete).grid(row=0, column=1, padx=(10, 0), sticky="w")
-        ttk.Button(actions, text="Save", command=self._save).grid(row=0, column=2, sticky="e")
+            ttk.Button(actions, text="Dzēst", command=self._delete).grid(row=0, column=1, padx=(10, 0), sticky="w")
+        ttk.Button(actions, text="Saglabāt", command=self._save).grid(row=0, column=2, sticky="e")
 
         self._win.bind("<Escape>", lambda _e: self._close())
 
         if existing is not None:
-            self._status_var.set(f"Last updated: {existing.updated_at_iso}")
+            self._status_var.set(f"Pēdējo reizi atjaunināts: {existing.updated_at_iso}")
             _set_text(self._q1_text, existing.q1)
             _set_text(self._q2_text, existing.q2)
             _set_text(self._q3_text, existing.q3)
@@ -798,10 +844,7 @@ class EntryEditorWindow:
         for habit, btn in self._habit_buttons.items():
             var = self._habit_vars.get(habit)
             selected = bool(var.get()) if var is not None else False
-            if selected:
-                btn.configure(relief="sunken")
-            else:
-                btn.configure(relief="raised")
+            btn.configure(relief="sunken" if selected else "raised")
 
     def _apply_mood_button_styles(self) -> None:
         selected = self._mood_var.get()
@@ -817,18 +860,22 @@ class EntryEditorWindow:
         self._win.destroy()
 
     def _delete(self) -> None:
-        should = messagebox.askyesno("Delete entry", f"Delete entry for {self._entry_date.isoformat()}?\n\nThis cannot be undone.", parent=self._win)
+        should = messagebox.askyesno(
+            "Dzēst ierakstu",
+            f"Dzēst ierakstu par {self._entry_date.isoformat()}?\n\nTo nevar atsaukt.",
+            parent=self._win,
+        )
         if not should:
             return
 
         try:
             deleted = self._repository.delete_entry(self._entry_date)
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Database error", f"Could not delete.\n\n{exc}", parent=self._win)
+            messagebox.showerror("Datu bāzes kļūda", f"Neizdevās dzēst.\n\n{exc}", parent=self._win)
             return
 
         if not deleted:
-            messagebox.showinfo("Delete entry", "Entry was already deleted.", parent=self._win)
+            messagebox.showinfo("Dzēst ierakstu", "Ieraksts jau bija izdzēsts.", parent=self._win)
             return
 
         if self._on_deleted is not None:
@@ -851,13 +898,13 @@ class EntryEditorWindow:
                 q3=_get_text(self._q3_text),
             )
         except ValidationError as exc:
-            messagebox.showerror("Invalid input", str(exc), parent=self._win)
+            messagebox.showerror("Nederīga ievade", str(exc), parent=self._win)
             return
 
         try:
             self._repository.upsert_entry(entry_date=self._entry_date, **asdict(validated))
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Database error", f"Could not save.\n\n{exc}", parent=self._win)
+            messagebox.showerror("Datu bāzes kļūda", f"Neizdevās saglabāt.\n\n{exc}", parent=self._win)
             return
 
         self._on_saved(self._entry_date)
@@ -871,6 +918,3 @@ def _get_text(widget: tk.Text) -> str:
 def _set_text(widget: tk.Text, value: str) -> None:
     widget.delete("1.0", "end")
     widget.insert("1.0", value or "")
-
-
-

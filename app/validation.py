@@ -1,4 +1,10 @@
-from __future__ import annotations
+﻿from __future__ import annotations
+
+"""Ievades validācija dienasgrāmatas ierakstiem.
+
+Svarīgi: datubāzē tiek glabātas iekšējās (angļu) vērtības MOODS un HABITS.
+UI slānī tās var tikt attēlotas lokalizētā veidā (latviski).
+"""
 
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -35,22 +41,22 @@ class ValidatedDailyEntryInput:
 
 
 class ValidationError(ValueError):
-    pass
+    """Kļūda, kas tiek rādīta lietotājam validācijas gadījumā."""
 
 
 def parse_date(value: str) -> date:
     try:
         return datetime.strptime(value, "%Y-%m-%d").date()
     except ValueError as exc:
-        raise ValidationError("Datuma formāts jābūt YYYY-MM-DD (piem., 2026-11-29).") from exc
+        raise ValidationError("Datuma formātam jābūt YYYY-MM-DD (piem., 2026-11-29).") from exc
 
 
 def validate_mood(value: str) -> str:
     cleaned = value.strip()
     if not cleaned:
-        raise ValidationError("Mood ir obligāts.")
+        raise ValidationError("Noskaņojums ir obligāts.")
     if cleaned not in MOODS:
-        raise ValidationError("Mood nav derīgs.")
+        raise ValidationError("Noskaņojuma vērtība nav derīga.")
     return cleaned
 
 
@@ -78,9 +84,9 @@ def validate_daily_entry_input(
     cleaned_q2 = _clean_text(q2)
     cleaned_q3 = _clean_text(q3)
 
-    # Require at least some content besides mood.
+    # Pieprasa vismaz minimālu saturu bez noskaņojuma.
     if not (cleaned_habits or cleaned_feelings or cleaned_note or cleaned_q1 or cleaned_q2 or cleaned_q3):
-        raise ValidationError("Aizpildi vismaz vienu lauku (habit / feelings / note / question).")
+        raise ValidationError("Aizpildi vismaz vienu lauku (ieradumi / sajūtas / piezīme / jautājumi).")
 
     return ValidatedDailyEntryInput(
         mood=cleaned_mood,
