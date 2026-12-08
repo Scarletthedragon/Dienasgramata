@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 """Tkinter lietotāja saskarne dienasgrāmatai.
 
@@ -325,7 +325,7 @@ class JournalApp:
 
         top = ttk.Frame(parent)
         top.grid(row=0, column=0, sticky="ew")
-        top.columnconfigure(4, weight=1)
+        top.columnconfigure(3, weight=1)
 
         today = date.today()
         self._cal_year = today.year
@@ -340,10 +340,6 @@ class JournalApp:
         )
 
         self._selected_var = tk.StringVar(value="")
-        ttk.Label(top, textvariable=self._selected_var, style="Secondary.TLabel").grid(
-            row=0, column=3, padx=(10, 0), sticky="w"
-        )
-
         # Filtri
         filters = ttk.LabelFrame(parent, text="Filtri")
         filters.grid(row=1, column=0, sticky="ew", pady=(10, 10))
@@ -388,15 +384,19 @@ class JournalApp:
         cal_box = ttk.LabelFrame(body, text="Mēnesis")
         cal_box.grid(row=0, column=0, sticky="ns", padx=(0, 10))
 
+        ttk.Label(cal_box, textvariable=self._selected_var, style="Secondary.TLabel").grid(
+            row=0, column=0, padx=10, pady=(10, 0), sticky="w"
+        )
+
         days_row = ttk.Frame(cal_box)
-        days_row.grid(row=0, column=0, padx=10, pady=(10, 0))
+        days_row.grid(row=1, column=0, padx=10, pady=(6, 0))
         for idx, name in enumerate(LV_WEEKDAYS_SHORT):
             ttk.Label(days_row, text=name, width=4, anchor="center", style="Secondary.TLabel").grid(
                 row=0, column=idx, padx=1
             )
 
         self._days_grid = ttk.Frame(cal_box)
-        self._days_grid.grid(row=1, column=0, padx=10, pady=(6, 10))
+        self._days_grid.grid(row=2, column=0, padx=10, pady=(6, 10))
 
         self._day_buttons: List[tk.Button] = []
         for r in range(6):
@@ -840,20 +840,50 @@ class EntryEditorWindow:
         var.set(not var.get())
         self._apply_habit_button_styles()
 
+
+
     def _apply_habit_button_styles(self) -> None:
         for habit, btn in self._habit_buttons.items():
+            color = HABIT_COLORS.get(habit, "#ddd")
+            fg = _contrast_text_color(color)
+
             var = self._habit_vars.get(habit)
             selected = bool(var.get()) if var is not None else False
-            btn.configure(relief="sunken" if selected else "raised")
+            btn.configure(
+                bg=color,
+                activebackground=color,
+                fg=fg,
+                activeforeground=fg,
+                disabledforeground=fg,
+                relief="sunken" if selected else "raised",
+            )
+
+
 
     def _apply_mood_button_styles(self) -> None:
         selected = self._mood_var.get()
         for mood, btn in self._mood_buttons.items():
             color = MOOD_COLORS.get(mood, "#ddd")
+            fg = _contrast_text_color(color)
             if mood == selected:
-                btn.configure(bg=color, activebackground=color, relief="sunken")
+                btn.configure(
+                    bg=color,
+                    activebackground=color,
+                    fg=fg,
+                    activeforeground=fg,
+                    disabledforeground=fg,
+                    relief="sunken",
+                )
             else:
-                btn.configure(bg=color, activebackground=color, relief="raised")
+                btn.configure(
+                    bg=color,
+                    activebackground=color,
+                    fg=fg,
+                    activeforeground=fg,
+                    disabledforeground=fg,
+                    relief="raised",
+                )
+
 
     def _close(self) -> None:
         self._win.grab_release()
@@ -918,3 +948,5 @@ def _get_text(widget: tk.Text) -> str:
 def _set_text(widget: tk.Text, value: str) -> None:
     widget.delete("1.0", "end")
     widget.insert("1.0", value or "")
+
+
